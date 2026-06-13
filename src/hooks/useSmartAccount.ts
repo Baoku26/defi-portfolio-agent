@@ -20,6 +20,19 @@ const INITIAL_STATE: SmartAccountState = {
   delegationExpiresAt: null,
 }
 
+function extractError(err: unknown): string {
+  if (err instanceof Error) return err.message
+  if (typeof err === 'object' && err !== null) {
+    const e = err as Record<string, unknown>
+    if (typeof e.message === 'string') return e.message
+    if (typeof e.error === 'object' && e.error !== null) {
+      const inner = e.error as Record<string, unknown>
+      if (typeof inner.message === 'string') return inner.message
+    }
+  }
+  return 'Permission request failed'
+}
+
 export function useSmartAccount() {
   const { address, isConnected } = useAccount()
   const publicClient = usePublicClient({ chainId: APP_CONFIG.defaultChainId })
@@ -33,11 +46,18 @@ export function useSmartAccount() {
       ...prev,
       isConnected,
       eoaAddress: address ?? null,
-      ...(isConnected ? {} : { delegation: null, isDelegationActive: false, delegationExpiresAt: null, smartAccountAddress: null }),
+      ...(isConnected ? {} : {
+        delegation: null,
+        isDelegationActive: false,
+        delegationExpiresAt: null,
+        smartAccountAddress: null,
+      }),
     }))
+    setGrantError(null)
   }, [address, isConnected])
 
-  // Derive counterfactual smart account address whenever the wallet connects
+  // Derive counterfactual smart account address when wallet connects.
+  // Failures are non-critical — address display degrades gracefully.
   useEffect(() => {
     if (!address || !publicClient || !walletClient) {
       setState(prev => ({ ...prev, smartAccountAddress: null }))
@@ -46,27 +66,27 @@ export function useSmartAccount() {
 
     let cancelled = false
 
-    const deriveSmartAccount = async () => {
-      try {
-        const environment = getDeleGatorEnvironment(APP_CONFIG.defaultChainId)
-        const smartAccount = await toMetaMaskSmartAccount({
-          client: publicClient,
-          implementation: Implementation.Hybrid,
-          // eslint-disable-next-line @typescript-eslint/no-explicit-any
-          signer: { walletClient: walletClient as any },
-          deployParams: [address, [], [], []],
-          deploySalt: '0x0000000000000000000000000000000000000000000000000000000000000001',
-          environment,
-        })
-        if (!cancelled) {
-          setState(prev => ({ ...prev, smartAccountAddress: smartAccount.address }))
-        }
-      } catch {
-        // Non-critical — address display degrades gracefully
+    const deriveSmartAccount = async (): Promise<void> => {
+      const environment = getDeleGatorEnvironment(APP_CONFIG.defaultChainId)
+      const smartAccount = await toMetaMaskSmartAccount({
+        client: publicClient,
+        implementation: Implementation.Hybrid,
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        signer: { walletClient: walletClient as any },
+        deployParams: [address, [], [], []],
+        deploySalt: '0x0000000000000000000000000000000000000000000000000000000000000001',
+        environment,
+      })
+      if (!cancelled) {
+        setState(prev => ({ ...prev, smartAccountAddress: smartAccount.address }))
       }
     }
 
-    void deriveSmartAccount()
+    // Explicit .catch() so no rejection escapes to the global handler
+    deriveSmartAccount().catch(() => {
+      // Non-critical — SA address display will be absent
+    })
+
     return () => { cancelled = true }
   }, [address, publicClient, walletClient])
 
@@ -87,7 +107,7 @@ export function useSmartAccount() {
     return () => clearInterval(interval)
   }, [state.delegationExpiresAt])
 
-  const grantPermission = useCallback(async () => {
+  const grantPermission = useCallback(async (): Promise<void> => {
     if (!address) return
     setIsGranting(true)
     setGrantError(null)
@@ -100,13 +120,7 @@ export function useSmartAccount() {
         delegationExpiresAt: delegation.expiry,
       }))
     } catch (err) {
-      // MetaMask throws plain RPC error objects {code, message}, not Error instances
-      const message =
-        err instanceof Error ? err.message
-        : typeof err === 'object' && err !== null && 'message' in err
-          ? String((err as { message: unknown }).message)
-          : 'Permission request failed'
-      setGrantError(message)
+      setGrantError(extractError(err))
     } finally {
       setIsGranting(false)
     }

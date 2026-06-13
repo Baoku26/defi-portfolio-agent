@@ -7,6 +7,18 @@ interface PermissionBannerProps {
   account: UseSmartAccountReturn
 }
 
+function isFlaskRequired(error: string | null): boolean {
+  if (!error) return false
+  const lower = error.toLowerCase()
+  return (
+    lower.includes('does not exist') ||
+    lower.includes('not available') ||
+    lower.includes('not found') ||
+    lower.includes('unsupported method') ||
+    lower.includes('-32601')
+  )
+}
+
 export function PermissionBanner({ account }: PermissionBannerProps) {
   const {
     isConnected,
@@ -52,6 +64,45 @@ export function PermissionBanner({ account }: PermissionBannerProps) {
     )
   }
 
+  const needsFlask = isFlaskRequired(grantError)
+
+  if (needsFlask) {
+    return (
+      <div className="flex flex-col gap-2 rounded-xl border border-zinc-700 bg-zinc-900/60 px-4 py-3">
+        <div className="flex items-center justify-between">
+          <div className="flex items-center gap-2">
+            <span className="h-2 w-2 rounded-full bg-zinc-500" />
+            <p className="text-sm text-zinc-300">MetaMask Flask required for ERC-7715</p>
+          </div>
+          <div className="flex items-center gap-2">
+            <Button
+              size="sm"
+              onClick={() => { grantPermission().catch(() => {}) }}
+              disabled={isGranting}
+              className="bg-amber-600 text-white hover:bg-amber-500"
+            >
+              {isGranting ? 'Requesting…' : 'Try again'}
+            </Button>
+            <a
+              href="https://metamask.io/flask"
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              <Button size="sm" variant="outline" className="border-zinc-600 text-zinc-300 hover:bg-zinc-800">
+                Get Flask →
+              </Button>
+            </a>
+          </div>
+        </div>
+        <p className="text-xs text-zinc-500">
+          <span className="text-zinc-400">Already on Flask?</span> Click &quot;Try again&quot; above.{' '}
+          If switching from stable MetaMask, disable it in{' '}
+          <code className="rounded bg-zinc-800 px-1 text-[10px]">chrome://extensions</code> first.
+        </p>
+      </div>
+    )
+  }
+
   return (
     <div className="flex flex-col gap-2 rounded-xl border border-amber-900 bg-amber-950/20 px-4 py-3">
       <div className="flex items-center justify-between">
@@ -61,7 +112,7 @@ export function PermissionBanner({ account }: PermissionBannerProps) {
         </div>
         <Button
           size="sm"
-          onClick={() => void grantPermission()}
+          onClick={() => { grantPermission().catch(() => {}) }}
           disabled={isGranting}
           className="bg-amber-600 text-white hover:bg-amber-500"
         >
